@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { db, userId, doc, setDoc, onSnapshot } from '../firebase';
 
 const MOODS = [
   { emoji: '😠', label: 'Angry', value: 1 },
@@ -10,33 +11,36 @@ const MOODS = [
 
 function MoodTracker() {
   const [selectedMood, setSelectedMood] = useState(null);
-  const [history, setHistory] = useState([]);
 
   useEffect(() => {
-    const savedHistory = JSON.parse(localStorage.getItem('moodHistory') || '[]');
-    setHistory(savedHistory);
+    // Listen to today's mood from Firebase
+    const todayStr = new Date().toDateString();
     
-    // Check if we logged a mood today
-    const today = new Date().toDateString();
-    const todaysMood = savedHistory.find(h => new Date(h.date).toDateString() === today);
-    if (todaysMood) {
-      setSelectedMood(todaysMood.value);
-    }
+    const moodRef = doc(db, `users/${userId}/moods`, todayStr);
+    const unsubscribe = onSnapshot(moodRef, (docSnap) => {
+      if (docSnap.exists()) {
+        setSelectedMood(docSnap.data().value);
+      }
+    });
+
+    return () => unsubscribe();
   }, []);
 
-  const handleMoodSelect = (value) => {
-    setSelectedMood(value);
+  const handleMoodSelect = async (value) => {
+    setSelectedMood(value); // optimistic update
     
     const todayStr = new Date().toDateString();
-    const newEntry = { date: new Date().toISOString(), value };
     
-    setHistory(prev => {
-      // Remove any existing entry for today
-      const filtered = prev.filter(h => new Date(h.date).toDateString() !== todayStr);
-      const newHistory = [newEntry, ...filtered];
-      localStorage.setItem('moodHistory', JSON.stringify(newHistory));
-      return newHistory;
-    });
+    try {
+      // Save mood for today replacing any existing mood for today
+      await setDoc(doc(db, `users/${userId}/moods`, todayStr), {
+        date: new Date().toISOString(),
+        value: value,
+        timestamp: new Date().getTime()
+      });
+    } catch (e) {
+      console.error("Error saving mood: ", e);
+    }
   };
 
   return (
@@ -58,7 +62,7 @@ function MoodTracker() {
       
       {selectedMood && (
         <p className="text-muted text-center mt-3">
-          Mood logged successfully! Keep tracking every day.
+          Mood logged to Cloud Database ☁️
         </p>
       )}
     </div>
